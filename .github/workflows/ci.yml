@@ -115,8 +115,8 @@ jobs:
 
       - name: Deploy native verify release
         env:
-          SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
-          SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+          SCW_ACCESS_KEY: ${{ secrets.SCIM_VM_FIREWALL_ACCESS_KEY }}
+          SCW_SECRET_KEY: ${{ secrets.SCIM_VM_FIREWALL_SECRET_KEY }}
           SCW_DEFAULT_PROJECT_ID: ${{ secrets.SCW_DEFAULT_PROJECT_ID }}
           SCW_DEFAULT_ORGANIZATION_ID: ${{ secrets.SCW_DEFAULT_ORGANIZATION_ID }}
           SCIM_VM_DEPLOY_KEY: ${{ secrets.SCIM_VM_DEPLOY_KEY }}
