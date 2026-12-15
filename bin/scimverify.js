@@ -4,7 +4,8 @@ import { runAllTests } from '../index.js';
 import { parse } from 'yaml';
 import fs from 'fs/promises';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
+import { spawnSync } from 'child_process';
 import { writeHarFile, clearHarEntries } from '../src/helpers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -16,6 +17,7 @@ let baseUrl = null;
 let authHeader = null;
 let harFileName = null;
 let skipTlsVerification = false;
+let markdownPath = null;
 
 // Simple argument parser
 for (let i = 0; i < args.length; i++) {
@@ -28,6 +30,9 @@ for (let i = 0; i < args.length; i++) {
     authHeader = args[++i];
   } else if (arg === '--har-file' || arg === '-o') {
     harFileName = args[++i];
+  } else if (arg === '--markdown' || arg === '-md') {
+    // Optional value: use the next argument only if it isn't another flag
+    markdownPath = args[i + 1] && !args[i + 1].startsWith('-') ? args[++i] : 'scim-results.md';
   } else if (arg === '--skip-tls-check') {
     skipTlsVerification = true;
   } else if (arg === '--help' || arg === '-h') {
@@ -47,6 +52,7 @@ Options:
   -b, --base-url <url>      Base URL of the SCIM server
   -a, --auth-header <auth>  Authorization header (e.g. "Bearer token")
   -o, --har-file <path>     Path to write HAR file output
+  -md, --markdown [path]    Write a markdown report (default: scim-results.md)
   --skip-tls-check          Use when running a server with self-signed certificates
   -h, --help                Show this help message
 
@@ -59,6 +65,11 @@ Documentation: https://verify.scim.dev
 
 // Main function
 async function main() {
+  if (markdownPath && !process.env.SCIM_MARKDOWN_CHILD) {
+    // Validate required params in the parent too, then delegate to the child
+    if (baseUrl && authHeader) return runWithMarkdown();
+  }
+
   // Check for required parameters
   if (!baseUrl) {
     console.error('Error: Base URL is required. Use --base-url or -b option.');
@@ -114,6 +125,38 @@ async function main() {
     }
     clearHarEntries();
   }
+}
+
+// Re-runs this CLI in a child process with the markdown reporter attached, so the
+// normal console output (spec reporter) and the markdown file are both produced.
+function runWithMarkdown() {
+  const outPath = path.resolve(process.cwd(), markdownPath);
+  const childArgs = [
+    '--test-reporter=spec', '--test-reporter-destination=stdout',
+    `--test-reporter=${pathToFileURL(path.resolve(__dirname, '../reporters/markdown-reporter.js')).href}`,
+    `--test-reporter-destination=${outPath}`,
+    fileURLToPath(import.meta.url),
+    ...stripMarkdownArgs(args),
+  ];
+  const result = spawnSync(process.execPath, childArgs, {
+    stdio: 'inherit',
+    env: { ...process.env, SCIM_REPORT_TARGET: baseUrl, SCIM_REPORT_CONFIG: configPath || '', SCIM_MARKDOWN_CHILD: '1' },
+  });
+  console.log(`\nMarkdown report written to ${outPath}`);
+  process.exit(result.status ?? 1);
+}
+
+// Remove the -md flag (and its optional path) so the child runs the normal flow
+function stripMarkdownArgs(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] === '--markdown' || list[i] === '-md') {
+      if (list[i + 1] && !list[i + 1].startsWith('-')) i++;
+      continue;
+    }
+    out.push(list[i]);
+  }
+  return out;
 }
 
 main().catch(error => {
