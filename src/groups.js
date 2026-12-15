@@ -50,6 +50,44 @@ async function lookupUserId(configuration, t){
     return null;
 }
 
+function buildUserMember(user, groupSchema, axios) {
+    const members = groupSchema?.attributes?.find(attr => attr.name?.toLowerCase() === 'members');
+    const fields = members?.subAttributes;
+    const display = getResourceAttributeValue(user, 'userName');
+    assert.ok(user.id != null && user.id !== '', 'Cannot populate members.value without a user ID');
+    if (members?.mutability === 'readOnly') {
+        throw new Error('Cannot assign a user because Group.members is read-only');
+    }
+    if (!Array.isArray(fields) || !fields.length) {
+        return { value: user.id, display };
+    }
+
+    const member = { value: user.id };
+    for (const field of fields) {
+        const name = field.name?.toLowerCase();
+        if (name === 'value' && field.mutability === 'readOnly') {
+            throw new Error('Cannot assign a user because members.value is read-only');
+        }
+        // Immutable subattributes can be set when adding a new member.
+        if (name === 'value' || field.mutability === 'readOnly') continue;
+        if (!field.required && name !== 'display') continue;
+
+        if (name === 'display') {
+            if (field.required && !display) {
+                throw new Error('Cannot populate required members.display without a userName');
+            }
+            member.display = display;
+        } else if (name === 'type') {
+            member.type = 'User';
+        } else if (name === '$ref') {
+            member.$ref = user.meta?.location || axios.getUri({ url: `/Users/${encodeURIComponent(user.id)}` });
+        } else {
+            throw new Error(`Unsupported required Group subattribute: members.${field.name}`);
+        }
+    }
+    return member;
+}
+
 function runTests(groupSchema, groupSchemaExtensions = [], configuration) {
     return test.describe('Groups', async () => {
         test('groupSchema contains attribute displayName and it is marked as required', () => {
@@ -253,10 +291,7 @@ function runTests(groupSchema, groupSchemaExtensions = [], configuration) {
                     Operations: [{
                         op: 'add',
                         path: 'members',
-                        value: [{
-                            value: user.id,
-                            display: user.userName
-                        }]
+                        value: [buildUserMember(user, groupSchema, testAxios)]
                     }]
                 });
                 assert.strictEqual(patchResponse.status, 200, 'PATCH /Groups/{id} should return status code 200 when assigning a user to a group');
