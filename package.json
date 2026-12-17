@@ -1,6 +1,6 @@
 {
   "name": "scimverify",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "SCIM Verification Tool",
   "main": "index.js",
   "bin": {
@@ -12,9 +12,9 @@
   },
   "scripts": {
     "start": "node server.js",
+    "check:server": "node -e \"require('express'); require('cors')\"",
     "local": "node scim.test.js",
-    "test": "node scim.test.js",
-    "publish": "npm publish --access public"
+    "test": "node scim.test.js"
   },
   "author": "limosa-io",
   "license": "GPL-3.0-only",
@@ -27,14 +27,10 @@
     "url": "https://github.com/limosa-io/scimverify/issues"
   },
   "dependencies": {
+    "ajv": "^8.17.1",
     "axios": "^1.7.7",
+    "dotenv": "^16.4.5",
     "yaml": "^2.7.0"
-  },
-  "peerDependencies": {
-    "ajv": "^8.17.1"
-  },
-  "devDependencies": {
-    "ajv": "^8.17.1"
   },
   "optionalDependencies": {
     "@codemirror/lang-yaml": "^6.1.2",
@@ -43,7 +39,6 @@
     "@codemirror/view": "^6.36.4",
     "codemirror": "^6.0.1",
     "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
     "express": "^4.18.2",
     "js-yaml": "^4.1.0",
     "socket.io": "^4.8.1",

@@ -8,7 +8,8 @@ WORKDIR /usr/src/app
 COPY package*.json ./
 
 # Install app dependencies
-RUN npm install
+# Express and CORS are optional for npm CLI users but required by server.js.
+RUN npm ci --omit=dev --ignore-scripts && npm run check:server
 
 # Copy the rest of the application code
 COPY . .

@@ -20,27 +20,48 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "18"
+          node-version: "22"
 
-      - name: Install dependencies
-        run: npm install
+      - name: Check release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Expected a stable version tag matching package.json (v$version)"
+            exit 1
+          fi
 
-      - name: Build Docker image
-        run: docker build -t ghcr.io/limosa-io/scimverify:latest .
+      - run: npm ci --ignore-scripts
+      - run: npm run check:server
+      - run: node --test test/*.test.js
+
+      - name: Test the packed npm CLI outside the checkout
+        run: |
+          tarball=$(npm pack --silent)
+          dest=$(mktemp -d)
+          npm install --prefix "$dest" --omit=optional --ignore-scripts "$PWD/$tarball"
+          node scripts/smoke-cli.mjs npm "$dest/node_modules/.bin/scimverify"
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: npm-package
+          path: scimverify-*.tgz
+          if-no-files-found: error
 
       - name: Test against Laravel SCIM Server
         run: |
           # Start the Laravel SCIM server in the background
           docker run -d -p 8000:8000 --name laravel-scim-server ghcr.io/limosa-io/laravel-scim-server:latest
-          
+
           # Wait for server to be ready
           timeout 60 bash -c 'until curl -f http://localhost:8000/scim/v2/Schemas; do sleep 2; done'
-          
+
           sed -i 's/requireAuthentication: true/requireAuthentication: false/' ./site/.vitepress/theme/components/config.yaml
 
           # Run scimverify tests against the server
-          npx node ./bin/scimverify.js --config ./site/.vitepress/theme/components/config.yaml --base-url http://localhost:8000/scim/v2/ --auth-header "Bearer YOUR_TOKEN" 
-          
+          node ./bin/scimverify.js --config ./site/.vitepress/theme/components/config.yaml --base-url http://localhost:8000/scim/v2/ --auth-header "Bearer YOUR_TOKEN"
+
           # Cleanup
           docker stop laravel-scim-server
           docker rm laravel-scim-server
@@ -51,7 +72,6 @@ jobs:
     if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
-      packages: write
 
     steps:
       - name: Checkout code
@@ -83,24 +103,13 @@ jobs:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
 
-      - name: Build image
-        run: |
-          docker build \
-            -t ghcr.io/limosa-io/scimverify:latest \
-            .
-
-      - name: Authenticate to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u $GITHUB_ACTOR --password-stdin
-
-      - name: Push image to GHCR
-        run: docker push ghcr.io/${{ github.repository }}:latest
-
       - name: Prepare Node 22 runtime dependencies
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
       - run: npm ci --ignore-scripts
+      - run: npm run check:server
 
       - name: Install Scaleway CLI
         env:
@@ -142,37 +151,69 @@ jobs:
           rule=$(scw instance security-group create-rule zone=fr-par-1 security-group-id="$group" direction=inbound action=accept protocol=TCP ip-range="$ip/32" dest-port-from=22 -o json | jq -er '.rule.id // .id')
           tar -czf - package.json package-lock.json node_modules server.js scim.test.js src reporters | ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$work/hosts" -o ConnectTimeout=10 -o ConnectionAttempts=4 -i "$work/key" release-verify@51.158.118.43 "deploy $GITHUB_SHA"
 
-  release:
-    name: Release
+  images:
     runs-on: ubuntu-latest
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/limosa-io/scimverify
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build server and test the CLI image
+        run: |
+          docker build -t "$IMAGE:server-build" .
+          docker build -f Dockerfile.cli -t "$IMAGE:cli-build" .
+          node scripts/smoke-cli.mjs docker "$IMAGE:cli-build"
+
+      - name: Publish tested images
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          server=latest
+          cli=cli
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            server=${GITHUB_REF_NAME#v}
+            cli="cli-$server"
+          fi
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "$IMAGE:server-build" "$IMAGE:$server"
+          docker tag "$IMAGE:cli-build" "$IMAGE:$cli"
+          docker push "$IMAGE:$server"
+          docker push "$IMAGE:$cli"
+
+  npm:
+    runs-on: ubuntu-latest
+    needs: images
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-package
+      - name: Publish tested tarball using npm trusted publishing
+        run: npm publish "scimverify-${GITHUB_REF_NAME#v}.tgz" --access public --ignore-scripts
+
+  release:
+    runs-on: ubuntu-latest
+    needs: npm
     permissions:
       contents: write
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Use Node.js 18
-        uses: actions/setup-node@v4
-        with:
-          node-version: '18'
-          registry-url: 'https://registry.npmjs.org/'
-
-      - name: Install dependencies
-        run: npm install
-
-      # - name: Publish to npm
-      #   run: npm publish --access public
-      #   env:
-      #     NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

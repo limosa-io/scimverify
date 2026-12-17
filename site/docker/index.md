@@ -1,16 +1,14 @@
 # Docker
 
-SCIM Verify is available as a Docker container, making it easy to run locally, in CI/CD pipelines, or in any environment that supports Docker. This approach eliminates the need for connecting your test environments to the internet.
+Use `ghcr.io/limosa-io/scimverify:cli` to run a verification suite once. The container exits with status 0 on success and a nonzero status on failure. In Testcontainers, wait for the process to exit and check its exit code.
 
-The Docker image is hosted on GitHub Container Registry and can be pulled using the command below.
-
-Before running the command below, make sure you have a local `config.yaml` file and a proper `output` directory. Adjust the mount points accordingly, if necessary.
+The `:latest` tag starts the long-running web server. Both `:cli` and `:latest` follow the main branch. For repeatable builds, use `:cli-X.Y.Z` for the verifier or `:X.Y.Z` for the server, replacing `X.Y.Z` with a release version published with Docker support.
 
 ## Environment variables
 
 | Variable                | Required | Description                                                             |
 | ----------------------- | :------: | ----------------------------------------------------------------------- |
-| `AUTH_HEADER`           |   Yes    | Authorization header                                                    |
+| `AUTH_HEADER`           | Conditional | Authorization header unless YAML includes a custom header                                                    |
 | `BASE_URL`              |   Yes    | Base URL of the SCIM server                                             |
 | `CONFIG_FILE`           |    No    | Path to YAML configuration file                                         |
 | `CONFIG`                |   No\*   | YAML configuration                                                      |
@@ -21,16 +19,21 @@ Before running the command below, make sure you have a local `config.yaml` file 
 
 ## Example command
 
+Save the example below as `config.yaml`. Set `BASE_URL` to a test SCIM endpoint reachable from the container and `AUTH_HEADER` to its authorization header in your shell. The suite can create, modify and delete resources. Treat the HAR file as sensitive because it includes request headers.
+
 ```sh
-docker run \
+mkdir -p output
+docker run --rm \
     -e CONFIG_FILE=/app/config.yaml \
-    -e AUTH_HEADER="Bearer REPLACE_THIS" \
-    -e BASE_URL="https://api.scim.dev/scim/v2" \
-    -e HAR_FILE_NAME="/output/output.har" \
-    -v $(pwd)/site/.vitepress/theme/components/config.yaml:/app/config.yaml \
-    -v $(pwd)/output/:/output \
-    ghcr.io/limosa-io/scimverify
+    -e AUTH_HEADER \
+    -e BASE_URL \
+    -e HAR_FILE_NAME=/output/output.har \
+    -v "$PWD/config.yaml:/app/config.yaml:ro" \
+    -v "$PWD/output:/output" \
+    ghcr.io/limosa-io/scimverify:cli
 ```
+
+To build from source, run `docker build -f Dockerfile.cli -t scimverify:local-cli .` from the repository root and use `scimverify:local-cli` in the command above.
 
 ## Example configuration
 

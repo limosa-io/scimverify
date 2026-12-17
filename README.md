@@ -26,6 +26,10 @@ Options:
 - `--skip-tls-verification` - Use when running a server with self-signed certificates (optional)
 - `-h, --help` - Show help message
 
+## Docker
+
+The [Docker guide](https://verify.scim.dev/docker/) covers one-shot verification with `ghcr.io/limosa-io/scimverify:cli` and the environment variables for CI. The `:latest` image starts the web server.
+
 ## Features
 
 - Validate SCIM endpoints

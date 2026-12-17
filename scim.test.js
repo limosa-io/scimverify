@@ -49,7 +49,7 @@ export async function runAllTests(config) {
             .then(response => response.data.Resources);
     } else {
         // Import resource types from file since detectResourceTypes is false
-        resourceTypesPromise = fs.readFile(path.resolve('./src/resourceTypes.json'), 'utf8')
+        resourceTypesPromise = fs.readFile(new URL('./src/resourceTypes.json', import.meta.url), 'utf8')
             .then(data => JSON.parse(data).Resources)
             .then(resourceTypes => Promise.resolve(resourceTypes));
     }
@@ -61,7 +61,7 @@ export async function runAllTests(config) {
             .then(response => response.data.Resources);
     } else {
         // Import schemas from file since detectSchema is false
-        schemasPromise = fs.readFile(path.resolve('./src/schemas.json'), 'utf8')
+        schemasPromise = fs.readFile(new URL('./src/schemas.json', import.meta.url), 'utf8')
             .then(data => JSON.parse(data).Resources)
             .then(schemas => Promise.resolve(schemas));
     }
