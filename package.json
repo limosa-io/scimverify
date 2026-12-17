@@ -67,6 +67,7 @@
     "src/**/*.json",
     "src/**/*.yaml",
     "bin/*.js",
+    "reporters/markdown-reporter.js",
     "LICENSE.md",
     "README.md"
   ],

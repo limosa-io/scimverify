@@ -7,6 +7,18 @@
 
 const ICONS = { pass: '✅', fail: '❌', skip: '⏭ skipped' };
 
+function reportTarget(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' || url.protocol === 'http:') {
+      return url.origin + url.pathname;
+    }
+  } catch {
+    // Invalid URLs can also contain credentials.
+  }
+  return '[invalid target]';
+}
+
 function escapeCell(text) {
   return String(text ?? '')
     .replace(/\r?\n/g, ' ')
@@ -19,8 +31,9 @@ function describeFailure(error) {
   const cause = error.cause ?? error;
   // Assertion messages look like "<message>\n\n<actual> !== <expected>\n"
   let message = String(cause.message ?? error.message ?? 'Failed').split('\n\n')[0].trim();
-  if (cause.code === 'ERR_ASSERTION' && cause.actual !== undefined && cause.expected !== undefined
-    && typeof cause.actual !== 'object' && typeof cause.expected !== 'object') {
+  // Keep status codes and booleans without copying arbitrary response values.
+  const safeValue = value => typeof value === 'number' || typeof value === 'boolean';
+  if (cause.code === 'ERR_ASSERTION' && safeValue(cause.actual) && safeValue(cause.expected)) {
     message += ` (expected ${cause.expected}, got ${cause.actual})`;
   }
   // Keep very long messages (e.g. schema validation dumps) readable
@@ -59,7 +72,7 @@ export function createMarkdownCollector() {
       const totalMs = suites.reduce((sum, s) => sum + (s.durationMs || 0), 0);
 
       const lines = ['# SCIM Verify Results', ''];
-      if (baseURL) lines.push(`- **Target:** ${baseURL}`);
+      if (baseURL) lines.push(`- **Target:** ${reportTarget(baseURL)}`);
       if (configPath) lines.push(`- **Config:** ${configPath}`);
       lines.push(`- **Run date:** ${date.toISOString()}`);
       lines.push(

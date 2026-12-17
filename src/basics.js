@@ -7,7 +7,7 @@ function runTests(config) {
         test('Base URL should not contain any query parameters', function () {
             const baseUrl = config.baseURL;
             const url = new URL(baseUrl);
-            assert.strictEqual(url.search, '', 'Base URL contains query parameters');
+            assert.ok(!url.search, 'Base URL contains query parameters');
         });
 
         // ensure base url is reachable with axios, any return status code is valid

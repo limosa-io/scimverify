@@ -97,12 +97,16 @@ async function main() {
 
   // Run tests
   try {
-    const result = await runAllTests({
+    const options = {
       baseURL: baseUrl,
       authHeader: authHeader,
       skipTlsVerification,
       ...config,
-    });
+    };
+    if (process.env.SCIM_MARKDOWN_CHILD) {
+      process.env.SCIM_REPORT_TARGET = options.baseURL || '';
+    }
+    const result = await runAllTests(options);
 
     if (!result.success) {
       console.error('Tests failed!');
@@ -129,21 +133,37 @@ async function main() {
 
 // Re-runs this CLI in a child process with the markdown reporter attached, so the
 // normal console output (spec reporter) and the markdown file are both produced.
-function runWithMarkdown() {
+async function runWithMarkdown() {
   const outPath = path.resolve(process.cwd(), markdownPath);
+  // Only publish output from this invocation, even if an old report exists.
+  const tempDir = await fs.mkdtemp(path.join(path.dirname(outPath), '.scimverify-'));
+  const tempPath = path.join(tempDir, 'report.md');
   const childArgs = [
     '--test-reporter=spec', '--test-reporter-destination=stdout',
     `--test-reporter=${pathToFileURL(path.resolve(__dirname, '../reporters/markdown-reporter.js')).href}`,
-    `--test-reporter-destination=${outPath}`,
+    `--test-reporter-destination=${tempPath}`,
     fileURLToPath(import.meta.url),
     ...stripMarkdownArgs(args),
   ];
-  const result = spawnSync(process.execPath, childArgs, {
-    stdio: 'inherit',
-    env: { ...process.env, SCIM_REPORT_TARGET: baseUrl, SCIM_REPORT_CONFIG: configPath || '', SCIM_MARKDOWN_CHILD: '1' },
-  });
-  console.log(`\nMarkdown report written to ${outPath}`);
-  process.exit(result.status ?? 1);
+  try {
+    const result = spawnSync(process.execPath, childArgs, {
+      stdio: 'inherit',
+      env: { ...process.env, SCIM_REPORT_CONFIG: configPath || '', SCIM_MARKDOWN_CHILD: '1' },
+    });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+    // A failing SCIM test still produces a valid report.
+    if (result.signal || !(await fs.stat(tempPath)).size) {
+      throw new Error('The test runner did not produce a report');
+    }
+    await fs.rename(tempPath, outPath);
+    console.log(`\nMarkdown report written to ${outPath}`);
+  } catch (error) {
+    console.error(`Could not write Markdown report to ${outPath}:`, error.message);
+    process.exitCode = 1;
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  }
 }
 
 // Remove the -md flag (and its optional path) so the child runs the normal flow
