@@ -1,4 +1,5 @@
 import path from 'path';
+import { pathToFileURL } from 'url';
 import axios from 'axios';
 import { getAxiosInstance, writeHarFile, clearHarEntries } from './src/helpers.js';
 
@@ -78,7 +79,7 @@ export async function runAllTests(config) {
 }
 
 // Check if this file is being run directly
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     if (process.env.CONFIG_FILE) {
         // If a config file is provided, read it and parse it
         const configFilePath = path.resolve(process.cwd(), process.env.CONFIG_FILE);
